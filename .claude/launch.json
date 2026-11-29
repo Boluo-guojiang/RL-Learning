@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "semester-task-manager",
+      "runtimeExecutable": "D:/myProjects/semester_demo/frontend/start.bat",
+      "runtimeArgs": [],
+      "port": 3000,
+      "autoPort": true
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+model:
+  name: "Qwen/Qwen2.5-0.5B-Instruct"
+
+dataset:
+  name: "openai/gsm8k"
+  subset: "main"
+  train_samples: 300
+  debug_train_samples: 4      # 补上这一行
+  eval_samples: 200
+
+
+seed: 42
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+  bias: "none"
+  task_type: "CAUSAL_LM"
+
+training:
+  learning_rate: 5.0e-5
+  lr_scheduler_type: "cosine"
+  warmup_steps: 2
+  num_train_epochs: 1
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 4
+  optim: "adamw_torch"
+  logging_steps: 5
+  save_steps: 100
+  report_to: "none"
+
+eval:
+  max_new_tokens: 256
+  do_sample: false            # 贪心解码 (T=0)，保证 Pass@1 评测可复现
