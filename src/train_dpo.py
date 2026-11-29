@@ -2,48 +2,84 @@ import argparse
 import random
 import torch
 from datasets import Dataset
-from transformers import AutoTokenizer, AutoModelForCausalLM
 from peft import LoraConfig
+from tqdm import tqdm
+from transformers import AutoModelForCausalLM, AutoTokenizer
 from trl import DPOConfig, DPOTrainer
 
 from data_utils import (
-    load_gsm8k_dataset,
     extract_pred_answer,
     format_gold_response,
+    load_gsm8k_dataset,
 )
 from exp_utils import load_config, setup_run_dir
 
 
-def build_dpo_dataset(model, tokenizer, max_samples, max_new_tokens, temperature):
-    """让 Base 模型先做一遍题，将答错的回复作为 rejected，标准答案作为 chosen"""
+def build_dpo_dataset(
+    model,
+    tokenizer,
+    max_samples: int,
+    max_new_tokens: int,
+    temperature: float,
+    rollout_batch_size: int,
+) -> Dataset:
+    """批量让 Base 模型先做一遍题，将答错的回复作为 rejected，标准答案作为 chosen。"""
     raw_ds = load_gsm8k_dataset(tokenizer, split="train", max_samples=max_samples)
     pairs = []
     model.eval()
 
-    for item in raw_ds:
-        inputs = tokenizer(item["prompt"], return_tensors="pt").to(model.device)
-        with torch.no_grad():
-            out = model.generate(
-                **inputs,
-                max_new_tokens=max_new_tokens,
-                do_sample=True,
-                temperature=temperature,
-                pad_token_id=tokenizer.pad_token_id,
-            )
-        gen_text = tokenizer.decode(
-            out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True
-        )
-        pred_num = extract_pred_answer(gen_text)
+    orig_padding_side = tokenizer.padding_side
+    tokenizer.padding_side = "left"
 
-        # 模型答错的样本作为 rejected；若全部答对（如本地4条测试），兜底保留1条防空集
-        if pred_num != item["gold_answer"] or len(pairs) == 0:
-            pairs.append({
-                "prompt": item["prompt"],
-                "chosen": format_gold_response(item["raw_answer"]),
-                "rejected": gen_text,
-            })
+    try:
+        total = len(raw_ds)
+        total_batches = (total + rollout_batch_size - 1) // rollout_batch_size
 
-    print(f"[DPO] Constructed {len(pairs)} preference pairs from {max_samples} samples.")
+        for start in tqdm(
+            range(0, total, rollout_batch_size),
+            total=total_batches,
+            desc="DPO Rollout",
+        ):
+            end = min(start + rollout_batch_size, total)
+            batch = raw_ds.select(range(start, end))
+            prompts = list(batch["prompt"])
+
+            inputs = tokenizer(
+                prompts,
+                return_tensors="pt",
+                padding=True,
+            ).to(model.device)
+            input_len = inputs["input_ids"].shape[1]
+
+            with torch.no_grad():
+                out = model.generate(
+                    **inputs,
+                    max_new_tokens=max_new_tokens,
+                    do_sample=True,
+                    temperature=temperature,
+                    pad_token_id=tokenizer.pad_token_id,
+                    eos_token_id=tokenizer.eos_token_id,
+                )
+
+            gen_batch = out[:, input_len:]
+
+            for i in range(len(prompts)):
+                gen_text = tokenizer.decode(gen_batch[i], skip_special_tokens=True)
+                pred_num = extract_pred_answer(gen_text)
+                gold_ans = batch["gold_answer"][i]
+
+                # 模型答错的样本作为 rejected；若全部答对（如本地调试），兜底保留 1 条防空集
+                if pred_num != gold_ans or len(pairs) == 0:
+                    pairs.append({
+                        "prompt": prompts[i],
+                        "chosen": format_gold_response(batch["raw_answer"][i]),
+                        "rejected": gen_text,
+                    })
+    finally:
+        # 确保无论是否发生异常，都恢复分词器默认填充方向供 DPOTrainer 使用
+        tokenizer.padding_side = orig_padding_side
+
+    print(f"[DPO] Constructed {len(pairs)} preference pairs from {total} samples.")
     return Dataset.from_list(pairs)
 
 
@@ -52,6 +88,7 @@ def main():
     parser.add_argument("--config", type=str, default="configs/dpo.yaml")
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--beta", type=float, default=None)
+    parser.add_argument("--rollout_batch_size", type=int, default=None)
     args = parser.parse_args()
 
     # 1. 加载并合并 YAML 配置与命令行覆盖项
@@ -60,6 +97,8 @@ def main():
         overrides["seed"] = args.seed
     if args.beta is not None:
         overrides.setdefault("dpo", {})["beta"] = args.beta
+    if args.rollout_batch_size is not None:
+        overrides.setdefault("dpo", {})["rollout_batch_size"] = args.rollout_batch_size
 
     cfg = load_config(args.config, overrides=overrides)
     use_cuda = torch.cuda.is_available()
@@ -72,14 +111,21 @@ def main():
         torch.cuda.manual_seed_all(seed)
 
     model_name = cfg["model"]["name"]
-    max_samples = cfg["dataset"]["train_samples"] if use_cuda else cfg["dataset"]["debug_train_samples"]
+    max_samples = (
+        cfg["dataset"]["train_samples"]
+        if use_cuda
+        else cfg["dataset"]["debug_train_samples"]
+    )
 
     d_cfg = cfg["dpo"]
     t_cfg = cfg["training"]
     max_new_tokens = (
-        d_cfg["rollout_max_new_tokens"] if use_cuda else d_cfg["debug_rollout_max_new_tokens"]
+        d_cfg["rollout_max_new_tokens"]
+        if use_cuda
+        else d_cfg["debug_rollout_max_new_tokens"]
     )
     rollout_temp = d_cfg["rollout_temperature"]
+    rollout_batch_size = d_cfg.get("rollout_batch_size", 16 if use_cuda else 2)
 
     # 3. 创建实验目录并保存 resolved_config.yaml
     output_dir, _ = setup_run_dir("dpo", seed, cfg)
@@ -91,7 +137,7 @@ def main():
 
     model = AutoModelForCausalLM.from_pretrained(
         model_name,
-        torch_dtype=torch.float16 if use_cuda else torch.float32,
+        dtype=torch.float16 if use_cuda else torch.float32,
         device_map={"": 0} if use_cuda else None,
     )
 
@@ -101,6 +147,7 @@ def main():
         max_samples=max_samples,
         max_new_tokens=max_new_tokens,
         temperature=rollout_temp,
+        rollout_batch_size=rollout_batch_size,
     )
 
     # 5. 配置 LoRA 与 DPOTrainer 并启动训练
@@ -139,7 +186,7 @@ def main():
     trainer.train()
 
     if use_cuda:
-        peak_vram = torch.cuda.max_memory_allocated() / (1024 ** 3)
+        peak_vram = torch.cuda.max_memory_allocated() / (1024**3)
         print(f"[DPO] Peak VRAM Usage: {peak_vram:.2f} GB")
 
     trainer.save_model(output_dir)
