@@ -1,0 +1,21 @@
+# Python 缓存与测试
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# 虚拟环境与密钥
+.venv/
+venv/
+.env
+
+# IDE 与系统文件
+.idea/
+.vscode/
+
+# 实验输出与临时结果（防止把本地 4 条数据的冒烟测试产物推到 GitHub）
+outputs/
+results/
+*.log
+*.zip
+/script/run_local_test.bat

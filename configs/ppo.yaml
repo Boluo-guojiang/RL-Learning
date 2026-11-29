@@ -1,0 +1,12 @@
+algorithm: "ppo"
+
+ppo:
+  clip_eps: 0.2
+  kl_coef: 0.04
+  vf_coef: 0.5
+  max_new_tokens: 256
+  debug_max_new_tokens: 64
+  temperature: 0.8
+  reward_weights:
+    accuracy: 1.0
+    format: 0.2

@@ -1,0 +1,8 @@
+algorithm: "dpo"
+
+dpo:
+  beta: 0.1
+  max_length: 512
+  rollout_max_new_tokens: 256
+  debug_rollout_max_new_tokens: 64
+  rollout_temperature: 0.8
