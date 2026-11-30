@@ -28,7 +28,7 @@ for S in 42 43 44; do
 done
 
 echo "========== [4/5] Running Ablation: GRPO-Ext (G=8, Seed 42) =========="
-python src/train_grpo.py --seed 42 --group_size 8 --use_ext true
+python src/train_grpo.py --seed 42 --group_size 8 --use_ext true --generation_batch_size 8
 python src/evaluate.py --run_name grpo_ext_g8_seed42 --adapter_path outputs/grpo_ext_g8_seed42
 
 echo "========== [5/5] Generating IEEE Figures and LaTeX Table =========="

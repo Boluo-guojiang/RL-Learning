@@ -9,12 +9,36 @@ from exp_utils import load_config, setup_run_dir
 from rewards import build_grpo_reward_funcs
 
 
+def resolve_generation_batch_size(cfg: dict, group_size: int) -> int:
+    """按优先级解析 generation_batch_size：显式配置 > max(8, group_size)。"""
+    g_cfg = cfg.get("grpo", {})
+    t_cfg = cfg.get("training", {})
+
+    custom_gen_bs = g_cfg.get("generation_batch_size")
+    if custom_gen_bs is None:
+        custom_gen_bs = t_cfg.get("generation_batch_size")
+
+    if custom_gen_bs is not None:
+        gen_bs = int(custom_gen_bs)
+        if gen_bs <= 0:
+            raise ValueError(f"generation_batch_size must be > 0, got {gen_bs}")
+        return gen_bs
+
+    return max(8, int(group_size))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=str, default="configs/grpo.yaml")
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--group_size", type=int, default=None)
     parser.add_argument("--use_ext", type=str, choices=["true", "false"], default=None)
+    parser.add_argument(
+        "--generation_batch_size",
+        type=int,
+        default=None,
+        help="Custom generation_batch_size for GRPOConfig (overrides config/default).",
+    )
     args = parser.parse_args()
 
     # 1. 加载并合并 YAML 配置与命令行覆盖项
@@ -25,6 +49,8 @@ def main():
         overrides.setdefault("grpo", {})["group_size"] = args.group_size
     if args.use_ext is not None:
         overrides.setdefault("grpo", {})["use_extension_reward"] = (args.use_ext == "true")
+    if args.generation_batch_size is not None:
+        overrides.setdefault("grpo", {})["generation_batch_size"] = args.generation_batch_size
 
     cfg = load_config(args.config, overrides=overrides)
     use_cuda = torch.cuda.is_available()
@@ -40,10 +66,12 @@ def main():
     max_completion_len = (
         g_cfg["max_completion_length"] if use_cuda else g_cfg["debug_max_completion_length"]
     )
+    gen_batch_size = resolve_generation_batch_size(cfg, group_size)
 
     # 2. 创建实验目录并保存 resolved_config.yaml
     exp_name = f"grpo_{'ext' if use_ext else 'std'}_g{group_size}"
     output_dir, _ = setup_run_dir(exp_name, seed, cfg)
+    print(f"[GRPO] group_size={group_size}, generation_batch_size={gen_batch_size}")
 
     # 3. 加载分词器、数据集与奖励函数
     tokenizer = AutoTokenizer.from_pretrained(model_name)
@@ -82,7 +110,7 @@ def main():
         save_steps=t_cfg["save_steps"],
         seed=seed,
         report_to=t_cfg["report_to"],
-        generation_batch_size=max(8, group_size),
+        generation_batch_size=gen_batch_size,
     )
 
     trainer = GRPOTrainer(
