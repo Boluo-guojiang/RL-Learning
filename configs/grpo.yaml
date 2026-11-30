@@ -6,10 +6,10 @@ grpo:
   max_prompt_length: 256
   max_completion_length: 384
   debug_max_completion_length: 64
-  use_extension_reward: true  # false=标准复现; true=扩展版(格式+长度惩罚)
+  use_extension_reward: true  # false=std, true=ext
   reward_weights:
     accuracy: 1.0
     format: 0.2
   length_penalty:
-    l_max: 200                # 超过 200 tokens 开始施加温和惩罚
+    l_max: 200                # over 200 tokens l_penalty
     lambda_len: 0.001

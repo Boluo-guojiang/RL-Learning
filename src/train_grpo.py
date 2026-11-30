@@ -82,6 +82,7 @@ def main():
         save_steps=t_cfg["save_steps"],
         seed=seed,
         report_to=t_cfg["report_to"],
+        generation_batch_size=max(8, group_size),
     )
 
     trainer = GRPOTrainer(

@@ -5,7 +5,7 @@ dataset:
   name: "openai/gsm8k"
   subset: "main"
   train_samples: 300
-  debug_train_samples: 4      # 补上这一行
+  debug_train_samples: 4
   eval_samples: 200
 
 
