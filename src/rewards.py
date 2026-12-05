@@ -1,5 +1,5 @@
 from functools import partial
-from data_utils import extract_pred_answer, check_format
+from data_utils import extract_pred_answer, check_format, answers_match
 
 
 def _extract_text(completion) -> str:
@@ -12,12 +12,12 @@ def _extract_text(completion) -> str:
 
 
 def accuracy_reward(completions, gold_answer, weight: float = 1.0, **kwargs) -> list[float]:
-    """可验证数学答案奖励：提取数值并与标准答案比对"""
+    """可验证数学答案奖励：提取数值后按数值容差比对（兼容 4.0/4、千分位等写法）"""
     rewards = []
     for comp, gold in zip(completions, gold_answer):
         text = _extract_text(comp)
         pred = extract_pred_answer(text)
-        is_correct = (pred == str(gold).strip()) and (str(gold).strip() != "")
+        is_correct = answers_match(pred, str(gold))
         rewards.append(weight if is_correct else 0.0)
     return rewards
 

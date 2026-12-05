@@ -1,11 +1,13 @@
 import argparse
+import os
+
 import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
 from peft import LoraConfig
 from trl import GRPOConfig, GRPOTrainer
 
 from data_utils import load_gsm8k_dataset
-from exp_utils import load_config, setup_run_dir
+from exp_utils import JSONLLogger, load_config, setup_run_dir, set_seed
 from rewards import build_grpo_reward_funcs
 
 
@@ -55,8 +57,11 @@ def main():
     cfg = load_config(args.config, overrides=overrides)
     use_cuda = torch.cuda.is_available()
 
-    model_name = cfg["model"]["name"]
+    # 固定随机种子（rollout 采样与训练均可复现）
     seed = cfg["seed"]
+    set_seed(seed, use_cuda)
+
+    model_name = cfg["model"]["name"]
     max_samples = cfg["dataset"]["train_samples"] if use_cuda else cfg["dataset"]["debug_train_samples"]
 
     g_cfg = cfg["grpo"]
@@ -101,6 +106,7 @@ def main():
         num_generations=group_size,
         max_completion_length=max_completion_len,
         beta=g_cfg["beta"],
+        temperature=g_cfg["temperature"],
         fp16=use_cuda,
         bf16=False,
         use_cpu=not use_cuda,
@@ -120,6 +126,7 @@ def main():
         args=training_args,
         train_dataset=train_dataset,
         peft_config=peft_config,
+        callbacks=[JSONLLogger(os.path.join(output_dir, "train_log.jsonl"))],
     )
 
     if use_cuda:

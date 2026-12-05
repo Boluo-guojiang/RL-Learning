@@ -1,6 +1,45 @@
 import datetime
+import json
 import os
+import random
+
+import torch
 import yaml
+from transformers import TrainerCallback
+
+
+class JSONLLogger(TrainerCallback):
+    """把 Trainer 的 on_log 指标逐行追加写入 JSONL 文件。
+    report_to="none" 时训练曲线（loss/reward/KL 等）不再只存在于 stdout。"""
+
+    def __init__(self, log_path: str):
+        self.log_path = log_path
+
+    def on_log(self, args, state, control, logs=None, **kwargs):
+        if not logs:
+            return
+        record = {"step": state.global_step}
+        for k, v in logs.items():
+            if isinstance(v, torch.Tensor):
+                v = v.item()
+            try:
+                json.dumps(v)  # 只保留可 JSON 序列化的标量
+                record[k] = v
+            except (TypeError, ValueError):
+                continue
+        with open(self.log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def set_seed(seed: int, use_cuda: bool) -> None:
+    """固定 Python/Torch/cuDNN 随机源，保证同 seed 可复现。
+    cudnn.deterministic 会禁用非确定性卷积/注意力算法（略有性能损失）。"""
+    random.seed(seed)
+    torch.manual_seed(seed)
+    if use_cuda:
+        torch.cuda.manual_seed_all(seed)
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
 
 
 def deep_merge(base: dict, override: dict) -> dict:

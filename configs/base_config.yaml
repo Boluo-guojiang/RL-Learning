@@ -28,6 +28,8 @@ training:
   lr_scheduler_type: "cosine"
   warmup_steps: 2
   num_train_epochs: 1
+  # 注意：1 epoch 对三个算法的实际优化器步数不同（DPO≈20 / GRPO=75 / PPO≈150），
+  # 跨算法比较训练量时不能只看 epoch 数。
   per_device_train_batch_size: 1
   gradient_accumulation_steps: 4
   optim: "adamw_torch"
@@ -38,3 +40,7 @@ training:
 eval:
   max_new_tokens: 256
   do_sample: false            # 贪心解码 (T=0)，保证 Pass@1 评测可复现
+  measure_kl: true            # 计算评测输出的 per-token KL(π_θ ‖ π_ref)；base 无 adapter 时自动跳过
+  sample_k: 4                 # 采样评测：每题采样数（0=关闭）。用于 pass@1(sampled)/pass@k/majority@k
+  sample_temperature: 0.8     # 采样评测温度，应与训练 rollout 温度一致
+  sample_batch_size: 8        # 采样评测的生成批大小

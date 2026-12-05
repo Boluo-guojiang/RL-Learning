@@ -1,5 +1,6 @@
 import argparse
-import random
+import os
+
 import torch
 from datasets import Dataset
 from peft import LoraConfig
@@ -11,8 +12,9 @@ from data_utils import (
     extract_pred_answer,
     format_gold_response,
     load_gsm8k_dataset,
+    answers_match,
 )
-from exp_utils import load_config, setup_run_dir
+from exp_utils import JSONLLogger, load_config, setup_run_dir, set_seed
 
 
 def build_dpo_dataset(
@@ -68,8 +70,8 @@ def build_dpo_dataset(
                 pred_num = extract_pred_answer(gen_text)
                 gold_ans = batch["gold_answer"][i]
 
-                # 模型答错的样本作为 rejected；若全部答对（如本地调试），兜底保留 1 条防空集
-                if pred_num != gold_ans or len(pairs) == 0:
+                # 仅将模型答错的样本作为 rejected；答对的样本不进偏好对（避免反向污染）
+                if not answers_match(pred_num, gold_ans):
                     pairs.append({
                         "prompt": prompts[i],
                         "chosen": format_gold_response(batch["raw_answer"][i]),
@@ -78,6 +80,12 @@ def build_dpo_dataset(
     finally:
         # 确保无论是否发生异常，都恢复分词器默认填充方向供 DPOTrainer 使用
         tokenizer.padding_side = orig_padding_side
+
+    if len(pairs) == 0:
+        raise RuntimeError(
+            "[DPO] Rollout 全部答对，无法构造偏好对。"
+            "请增大 train_samples 或降低 rollout_temperature 后重试。"
+        )
 
     print(f"[DPO] Constructed {len(pairs)} preference pairs from {total} samples.")
     return Dataset.from_list(pairs)
@@ -105,10 +113,7 @@ def main():
 
     # 2. 固定随机种子（确保 Rollout 构造偏好对与训练均可复现）
     seed = cfg["seed"]
-    random.seed(seed)
-    torch.manual_seed(seed)
-    if use_cuda:
-        torch.cuda.manual_seed_all(seed)
+    set_seed(seed, use_cuda)
 
     model_name = cfg["model"]["name"]
     max_samples = (
@@ -178,6 +183,7 @@ def main():
         train_dataset=dpo_dataset,
         processing_class=tokenizer,
         peft_config=peft_config,
+        callbacks=[JSONLLogger(os.path.join(output_dir, "train_log.jsonl"))],
     )
 
     if use_cuda:

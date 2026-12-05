@@ -2,12 +2,17 @@ algorithm: "grpo"
 
 grpo:
   group_size: 4               #  if ablation can overwite eg. --group_size 8
-  beta: 0.04
+  beta: 0.04                  # KL 系数。与 DPO 的 beta 量纲不同，跨算法不可直接比较
   generation_batch_size: 4   #  --generation_batch_size 8
-  max_prompt_length: 256
-  max_completion_length: 384
+  temperature: 0.8            # rollout 采样温度，与 DPO/PPO 对齐（TRL 默认 1.0）
+  # 注意：trl 1.x 的 GRPOTrainer 已移除 prompt 截断参数（原 max_prompt_length 为死配置）。
+  # GSM8K prompt 较短（~100-150 tokens），无需显式截断。
+  max_completion_length: 256  # 与评测 max_new_tokens=256 对齐（原 384 造成训练/评测不一致）
   debug_max_completion_length: 64
   use_extension_reward: true  # false=std, true=ext
+  # 潜在问题提示（暂不修改）：1 epoch 只有 75 优化器步（300 样本 ÷ 4 prompts），训练量偏薄；
+  # format 权重 0.2 相对 accuracy 1.0 较弱；length penalty λ=0.001 的最大惩罚仅 0.056。
+  # 若格式合规率/长度控制是主指标，需考虑加大权重或增加 epochs。
   reward_weights:
     accuracy: 1.0
     format: 0.2

@@ -1,8 +1,11 @@
-transformers>=4.45.0
-trl>=0.12.0
-peft>=0.13.0
-datasets>=3.0.0
-accelerate>=1.0.0
+# 锁定到本地验证过的版本（2026-11-30 验证于 Windows conda 环境）。
+# trl 1.x 相对 0.x 有破坏性 API 变更（num_samples_per_prompt→num_generations、
+# max_prompt_length 移除、配置默认值变化），不锁版本会导致结果不可复现。
+transformers==5.21.0
+trl==1.18.0
+peft==0.21.3
+datasets==5.2.0
+accelerate==1.16.0
 pyyaml>=6.0
 matplotlib>=3.8.0
 numpy>=1.26.0

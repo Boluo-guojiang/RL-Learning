@@ -2,8 +2,12 @@ algorithm: "ppo"
 
 ppo:
   clip_eps: 0.2
-  kl_coef: 0.04
+  kl_coef: 0.04            # 固定 KL 系数（TRL 的 PPO 默认使用自适应 KL 目标）；与 DPO 的 beta 量纲不同，跨算法不可直接比较
   vf_coef: 0.5
+  rollout_batch_size: 4     # 每次收集的轨迹数（PPO 的真实 batch）。
+                            # 不要设 2：N=2 时 advantage z-score 归一化退化为符号函数，KL 梯度会消失
+  ppo_epochs: 2             # 每批轨迹重复更新的轮数（clip 在此生效）
+  mini_batch_size: 2        # 梯度更新的 mini-batch 大小
   max_new_tokens: 256
   debug_max_new_tokens: 64
   temperature: 0.8

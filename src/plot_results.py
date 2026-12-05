@@ -15,8 +15,10 @@ plt.rcParams.update({
     "figure.dpi": 300,
 })
 
-METRICS_DIR = "results/metrics"
-FIGURES_DIR = "results/figures"
+# 锚定脚本位置解析路径（原 "../results/metrics" 相对 CWD，从仓库根目录运行时会解析到仓库外）
+_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+METRICS_DIR = os.path.join(_ROOT_DIR, "results", "metrics")
+FIGURES_DIR = os.path.join(_ROOT_DIR, "results", "figures")
 os.makedirs(FIGURES_DIR, exist_ok=True)
 
 # (匹配前缀, 图表显示名) —— 自动聚合前缀下所有 *_seed*.json 或单文件
@@ -24,7 +26,7 @@ METHODS = [
     ("base", "Base\n(Zero-shot)"),
     ("dpo", "DPO\n(Offline)"),
     ("ppo", "PPO\n(Online+Critic)"),
-    ("grpo_std_g4", "GRPO\n(Std, G=4)"),
+    ("grpo_std_g8", "GRPO\n(Std, G=8)"),
     ("grpo_ext_g4", "GRPO-Ext\n(Ours, G=4)"),
     ("grpo_ext_g8", "GRPO-Ext\n(Ours, G=8)"),
 ]
